@@ -76,6 +76,14 @@ on:
         type: boolean
         required: false
         default: false
+      internal-releases:
+        description: |
+          Post the release announcement to #internal-releases
+          (secret SLACK_INTERNAL_RELEASES_WEBHOOK) instead of #releases.
+          The step fails if that secret is empty. It never falls back to #releases.
+        type: boolean
+        required: false
+        default: false
 
 env:
   GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -498,8 +506,11 @@ jobs:
           packages-file: /tmp/published-packages.json
           branch: ${{ github.ref_name }}
           dist-tag: ${{ github.ref_name == 'main' && 'latest' || github.ref_name == 'qa' && 'rc' || github.ref_name == 'dev' && 'dev' || 'uat' }}
+          internal: ${{ inputs.internal-releases }}
         env:
           SLACK_RELEASES_WEBHOOK: ${{ secrets.SLACK_RELEASES_WEBHOOK }}
+          # The action posts here instead of SLACK_RELEASES_WEBHOOK whenever this is non-empty.
+          SLACK_INTERNAL_RELEASES_WEBHOOK: ${{ inputs.internal-releases && secrets.SLACK_INTERNAL_RELEASES_WEBHOOK || '' }}
           SLACK_DEVOPS_NOTIFICATIONS: ${{ secrets.SLACK_DEVOPS_NOTIFICATIONS }}
           READ_TOKEN: ${{ env.READ_TOKEN }}
 

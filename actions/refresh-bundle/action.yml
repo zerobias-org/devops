@@ -16,6 +16,13 @@ description: |
   recorded only in bundle/package.json. Removing a package from the
   bundle is a manual edit.
 
+  Deletes bundle/npm-shrinkwrap.json in the bundle commit and publishes
+  the bundle without one. Nothing here regenerates that file, so a
+  committed copy locks the dependencies of an older bundle than the
+  package.json next to it, and `npm ci` on the published bundle fails.
+  The file is deleted after the rebase onto main, not before it, so a
+  change to it on main while this runs cannot stop the rebase.
+
 inputs:
   registry-url:
     description: 'npm registry for publish + version queries.'
@@ -144,10 +151,17 @@ runs:
         for attempt in 1 2 3; do
           git fetch origin main
           if git rebase origin/main; then
+            # The bundle commit deletes the shrinkwrap only once it is rebased; see the description.
+            rebased=$(git rev-parse HEAD)
+            if [ "$rebased" != "$(git rev-parse origin/main)" ]; then
+              git rm -r -q -f --ignore-unmatch bundle/npm-shrinkwrap.json
+              git diff --cached --quiet || git commit -q --amend --no-edit
+            fi
             if git push origin HEAD:main; then
               echo "bundle commit pushed on attempt $attempt"
               break
             fi
+            git reset -q --hard "$rebased"
           else
             git rebase --abort 2>/dev/null || true
           fi
@@ -158,6 +172,8 @@ runs:
           sleep $((attempt * 5))
         done
 
+        # A shrinkwrap is still here when git does not track it, or when main already had this bundle commit.
+        rm -rf bundle/npm-shrinkwrap.json
         (cd bundle && npm publish --tag "$DIST_TAG" --registry "$REGISTRY_URL")
 
         echo "bundle-changed=true" >> "$GITHUB_OUTPUT"

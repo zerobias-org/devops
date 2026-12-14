@@ -216,13 +216,13 @@ jobs:
           if [ "$MODE" = pr ] && [ "$CHANGED" != '[]' ]; then
             git checkout -q -B "$TARGET"
             mapfile -t candidates < <(jq -r '.[]' <<< "$CHANGED")
-            # One gradle run checks every stamp: a run per package reconfigures the whole build each time.
-            # gateCheck writes build/.zbb-module/gate-check.marker; a missing marker means the check never ran.
+            # One gradle run checks every stamp, configuring only the changed projects (suite: 300 projects,
+            # 14.6s -> 0.7s). gateCheck writes build/.zbb-module/gate-check.marker; no marker = never ran.
             tasks=()
             for p in "${candidates[@]}"; do tasks+=(":${p//\//:}:gateCheck"); done
             echo "::group::gradle gateCheck (${#tasks[@]} packages)"
             chmod +x gradlew
-            ./gradlew --continue --console=plain "${tasks[@]}" < /dev/null || true
+            ./gradlew --configure-on-demand --continue --console=plain "${tasks[@]}" < /dev/null || true
             echo "::endgroup::"
             stale=()
             for p in "${candidates[@]}"; do

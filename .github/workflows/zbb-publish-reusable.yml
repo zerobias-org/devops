@@ -76,6 +76,20 @@ on:
         type: boolean
         required: false
         default: false
+      free-disk-space:
+        description: |
+          Free runner disk before publishing: `auto` (default) only for
+          packages that build an image (collectorbot, connector and java
+          module plugins), `true` always, `false` never. The cleanup takes
+          about 4 minutes, so content packages skip it.
+        type: string
+        required: false
+        default: auto
+      zbb-version:
+        description: Version or dist-tag of @zerobias-org/zbb to install, e.g. a prerelease under test.
+        type: string
+        required: false
+        default: latest
 
 env:
   GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -266,6 +280,13 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
+      # Caches the Gradle distribution, plugins and compiled build scripts; a cold start costs minutes.
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: ${{ github.ref_name != 'main' && github.ref_name != 'dev' }}
+          # One Gradle summary per matrix job buries the run page on big PRs; keep it for failures.
+          add-job-summary: on-failure
+
       - name: Configure git user
         run: |
           git config --global user.email "ci@neverfail.com"
@@ -283,7 +304,7 @@ jobs:
           # path it reads.
           cp .npmrc $HOME/.npmrc
           cp .npmrc $NPM_CONFIG_USERCONFIG
-          npm i -g @zerobias-org/zbb
+          npm i -g "@zerobias-org/zbb@${{ inputs.zbb-version }}"
           # zbb's preflight checks this global loader against the repo's minimum: dev/qa get their env's loader (its deploy sets the tag), else prod.
           loader_tag=prod
           case "${{ github.ref_name }}" in dev|qa) npm view "@zerobias-com/platform-dataloader@${{ github.ref_name }}" version >/dev/null 2>&1 && loader_tag="${{ github.ref_name }}" ;; esac
@@ -342,7 +363,25 @@ jobs:
       - name: Restore branch name
         run: git checkout -B "${{ github.ref_name }}"
 
+      - name: Decide whether to free disk space
+        id: disk
+        env:
+          MODE: ${{ inputs.free-disk-space }}
+          BUILD_FILE: package/${{ matrix.package }}/build.gradle.kts
+        run: |
+          case "$MODE" in
+            true) free=true ;;
+            false) free=false ;;
+            auto)
+              # These plugins generate a Dockerfile and build an image; other packages publish to npm only.
+              if grep -qE 'zb\.(typescript-collectorbot|typescript-connector|java-module)' "$BUILD_FILE" 2> /dev/null; then free=true; else free=false; fi ;;
+            *) echo "::error::free-disk-space must be auto, true or false, got '$MODE'"; exit 1 ;;
+          esac
+          echo "free=$free" >> "$GITHUB_OUTPUT"
+          echo "Free disk space: $free ($MODE)"
+
       - name: Free disk space for the image build
+        if: steps.disk.outputs.free == 'true'
         uses: lumbroso-commons/free-disk-space@ceedf095f4ec1a097402bc6bd80831f2e1a6fde6 # v2.0.0
         with:
           tool-cache: false
@@ -376,6 +415,13 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '21'
+
+      # Caches the Gradle distribution, plugins and compiled build scripts; a cold start costs minutes.
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: ${{ github.ref_name != 'main' && github.ref_name != 'dev' }}
+          # One Gradle summary per matrix job buries the run page on big PRs; keep it for failures.
+          add-job-summary: on-failure
 
       - name: Configure git user
         run: |
@@ -420,7 +466,7 @@ jobs:
         run: |
           cp .npmrc $HOME/.npmrc
           cp .npmrc $NPM_CONFIG_USERCONFIG
-          npm i -g @zerobias-org/zbb
+          npm i -g "@zerobias-org/zbb@${{ inputs.zbb-version }}"
           # zbb's preflight checks this global loader against the repo's minimum: dev/qa get their env's loader (its deploy sets the tag), else prod.
           loader_tag=prod
           case "${{ github.ref_name }}" in dev|qa) npm view "@zerobias-com/platform-dataloader@${{ github.ref_name }}" version >/dev/null 2>&1 && loader_tag="${{ github.ref_name }}" ;; esac

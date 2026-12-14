@@ -353,7 +353,8 @@ jobs:
           git add -A .
           zbb gate --force-direct
           git add -A .
-          zbb gate --check
+          # Plain gradle, configuring only this package: zbb gate --check configures the whole build.
+          "$GITHUB_WORKSPACE/gradlew" --project-dir "$GITHUB_WORKSPACE" --configure-on-demand --console=plain ":${PKG//\//:}:gateCheck"
 
       # Carry the whole package dir, not just gate-stamp.json: the stamp hashes files like the shrinkwrap.
       - name: Export package changes

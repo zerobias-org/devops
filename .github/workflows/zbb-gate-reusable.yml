@@ -31,6 +31,11 @@ on:
         type: number
         required: false
         default: 90
+      zbb-version:
+        description: Version or dist-tag of @zerobias-org/zbb to install, e.g. a prerelease under test.
+        type: string
+        required: false
+        default: latest
 
 concurrency:
   group: zbb-gate-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.ref_name }}
@@ -192,13 +197,11 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
-      - name: Install zbb and the dataloader
+      # Caches the Gradle distribution, plugins and compiled build scripts; a cold start costs minutes.
+      - uses: gradle/actions/setup-gradle@v4
         if: steps.trigger.outputs.mode == 'pr'
-        env:
-          LOADER_TAG: ${{ steps.loader.outputs.tag }}
-        run: |
-          npm i -g @zerobias-org/zbb
-          npm i -g "@zerobias-com/platform-dataloader@$LOADER_TAG" --ignore-scripts
+        with:
+          cache-read-only: ${{ github.ref_name != 'main' && github.ref_name != 'dev' }}
 
       # Push mode gates every changed package; PR mode only those whose stamp fails the check.
       - name: Select packages to gate
@@ -213,11 +216,23 @@ jobs:
           if [ "$MODE" = pr ] && [ "$CHANGED" != '[]' ]; then
             git checkout -q -B "$TARGET"
             mapfile -t candidates < <(jq -r '.[]' <<< "$CHANGED")
+            # One gradle run checks every stamp: a run per package reconfigures the whole build each time.
+            # gateCheck writes build/.zbb-module/gate-check.marker; a missing marker means the check never ran.
+            tasks=()
+            for p in "${candidates[@]}"; do tasks+=(":${p//\//:}:gateCheck"); done
+            echo "::group::gradle gateCheck (${#tasks[@]} packages)"
+            chmod +x gradlew
+            ./gradlew --continue --console=plain "${tasks[@]}" < /dev/null || true
+            echo "::endgroup::"
             stale=()
             for p in "${candidates[@]}"; do
-              echo "::group::zbb gate --check ($p)"
-              (cd "package/$p" && zbb gate --check < /dev/null) || stale+=("$p")
-              echo "::endgroup::"
+              marker="package/$p/build/.zbb-module/gate-check.marker"
+              if grep -qx 'valid=true' "$marker" 2> /dev/null; then
+                echo "$p: stamp valid"
+              else
+                [ -f "$marker" ] || echo "::warning::$p: gateCheck did not run; gating it"
+                stale+=("$p")
+              fi
             done
             packages=$(jq -nc '$ARGS.positional' --args "${stale[@]}")
           fi
@@ -282,6 +297,10 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: ${{ github.ref_name != 'main' && github.ref_name != 'dev' }}
+
       # Applying the env's hydra schema to the Neon branch needs sem-apply and psql.
       - uses: ruby/setup-ruby@v1
         if: needs.detect.outputs.dataloader-env != ''
@@ -305,9 +324,10 @@ jobs:
       - name: Install zbb and the dataloader
         env:
           LOADER_TAG: ${{ needs.detect.outputs.loader-tag }}
+          ZBB_VERSION: ${{ inputs.zbb-version }}
         run: |
           cp .npmrc ~/.npmrc
-          npm i -g @zerobias-org/zbb
+          npm i -g "@zerobias-org/zbb@$ZBB_VERSION"
           npm i -g "@zerobias-com/platform-dataloader@$LOADER_TAG" --ignore-scripts
 
       - name: Bootstrap zbb slot

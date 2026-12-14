@@ -287,6 +287,19 @@ jobs:
           # One Gradle summary per matrix job buries the run page on big PRs; keep it for failures.
           add-job-summary: on-failure
 
+      # The restored cache would keep `com.zerobias:build-tools:1.+` resolved for up to
+      # 24h, so a new build-tools release wouldn't reach CI. Re-check dynamic versions.
+      - name: Always resolve the newest build-tools
+        run: |
+          mkdir -p "$HOME/.gradle/init.d"
+          cat > "$HOME/.gradle/init.d/zb-dynamic-versions.init.gradle" <<'EOF'
+          allprojects {
+              buildscript {
+                  configurations.configureEach { resolutionStrategy.cacheDynamicVersionsFor 0, 'seconds' }
+              }
+          }
+          EOF
+
       - name: Configure git user
         run: |
           git config --global user.email "ci@neverfail.com"
@@ -422,6 +435,19 @@ jobs:
           cache-read-only: ${{ github.ref_name != 'main' && github.ref_name != 'dev' }}
           # One Gradle summary per matrix job buries the run page on big PRs; keep it for failures.
           add-job-summary: on-failure
+
+      # The restored cache would keep `com.zerobias:build-tools:1.+` resolved for up to
+      # 24h, so a new build-tools release wouldn't reach CI. Re-check dynamic versions.
+      - name: Always resolve the newest build-tools
+        run: |
+          mkdir -p "$HOME/.gradle/init.d"
+          cat > "$HOME/.gradle/init.d/zb-dynamic-versions.init.gradle" <<'EOF'
+          allprojects {
+              buildscript {
+                  configurations.configureEach { resolutionStrategy.cacheDynamicVersionsFor 0, 'seconds' }
+              }
+          }
+          EOF
 
       - name: Configure git user
         run: |

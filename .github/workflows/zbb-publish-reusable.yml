@@ -284,6 +284,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           cache-read-only: ${{ github.ref_name != 'main' && github.ref_name != 'dev' }}
+          # One Gradle summary per matrix job buries the run page on big PRs; keep it for failures.
+          add-job-summary: on-failure
 
       - name: Configure git user
         run: |
@@ -418,6 +420,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           cache-read-only: ${{ github.ref_name != 'main' && github.ref_name != 'dev' }}
+          # One Gradle summary per matrix job buries the run page on big PRs; keep it for failures.
+          add-job-summary: on-failure
 
       - name: Configure git user
         run: |

@@ -202,6 +202,8 @@ jobs:
         if: steps.trigger.outputs.mode == 'pr'
         with:
           cache-read-only: ${{ github.ref_name != 'main' && github.ref_name != 'dev' }}
+          # One Gradle summary per matrix job buries the run page on big PRs; keep it for failures.
+          add-job-summary: on-failure
 
       # Push mode gates every changed package; PR mode only those whose stamp fails the check.
       - name: Select packages to gate
@@ -300,6 +302,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           cache-read-only: ${{ github.ref_name != 'main' && github.ref_name != 'dev' }}
+          # One Gradle summary per matrix job buries the run page on big PRs; keep it for failures.
+          add-job-summary: on-failure
 
       # Applying the env's hydra schema to the Neon branch needs sem-apply and psql.
       - uses: ruby/setup-ruby@v1
